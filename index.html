@@ -39,6 +39,7 @@
     }
 
     button { font: inherit; }
+    [hidden] { display: none !important; }
 
     .page {
       display: grid;
@@ -245,6 +246,38 @@
       transition: width .4s ease;
     }
 
+    .timer {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: -14px 0 24px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .timer-track {
+      overflow: hidden;
+      flex: 1;
+      height: 7px;
+      border-radius: 99px;
+      background: #f0eff5;
+    }
+
+    .timer-fill {
+      width: 100%;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, #4cc58a, #34a56f);
+      transform-origin: left center;
+    }
+
+    .timer-text { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+    .timer.warning { color: #d9822b; }
+    .timer.warning .timer-fill { background: linear-gradient(90deg, #f5b65a, #e8913a); }
+    .timer.danger { color: #c35858; }
+    .timer.danger .timer-fill { background: linear-gradient(90deg, #f28b86, #d9595a); }
+
     .question-number {
       margin: 0 0 10px;
       color: var(--purple);
@@ -437,6 +470,11 @@
           <div class="progress-track" role="progressbar" aria-label="Tiến độ trò chơi" aria-valuemin="0" aria-valuemax="10" aria-valuenow="1">
             <div class="progress-fill" id="progress-fill"></div>
           </div>
+          <div class="timer" id="timer" aria-hidden="true">
+            <span>⏱</span>
+            <div class="timer-track"><div class="timer-fill" id="timer-fill"></div></div>
+            <span class="timer-text" id="timer-text">10s</span>
+          </div>
           <p class="question-number" id="question-number">Câu hỏi số 01</p>
           <h2 class="question-title" id="question-title"></h2>
           <div class="answers" id="answers"></div>
@@ -495,6 +533,64 @@
     let score = 0;
     let answered = false;
 
+    const QUESTION_SECONDS = 10;
+    const TIMEOUT_PAUSE_MS = 1800;
+    const timerElement = document.getElementById("timer");
+    const timerFill = document.getElementById("timer-fill");
+    const timerText = document.getElementById("timer-text");
+    let timerInterval = null;
+    let autoNextTimeout = null;
+
+    function stopTimers() {
+      clearInterval(timerInterval);
+      clearTimeout(autoNextTimeout);
+      timerInterval = null;
+      autoNextTimeout = null;
+    }
+
+    function updateTimer(remainingMs) {
+      const seconds = Math.max(0, Math.ceil(remainingMs / 1000));
+      timerText.textContent = `${seconds}s`;
+      timerFill.style.width = `${Math.max(0, remainingMs) / (QUESTION_SECONDS * 1000) * 100}%`;
+      timerElement.classList.toggle("warning", seconds <= 5 && seconds > 3);
+      timerElement.classList.toggle("danger", seconds <= 3);
+    }
+
+    function startTimer() {
+      stopTimers();
+      const deadline = Date.now() + QUESTION_SECONDS * 1000;
+      updateTimer(QUESTION_SECONDS * 1000);
+      timerInterval = setInterval(() => {
+        const remaining = deadline - Date.now();
+        updateTimer(remaining);
+        if (remaining <= 0) handleTimeout();
+      }, 100);
+    }
+
+    function goNext() {
+      stopTimers();
+      if (questionIndex === shuffledQuestions.length - 1) {
+        showResult();
+      } else {
+        questionIndex += 1;
+        renderQuestion();
+      }
+    }
+
+    function handleTimeout() {
+      if (answered) return;
+      answered = true;
+      stopTimers();
+      const correctIndex = shuffledQuestions[questionIndex].correct;
+      answersElement.querySelectorAll(".answer").forEach((button, index) => {
+        button.disabled = true;
+        if (index === correctIndex) button.classList.add("correct");
+      });
+      feedbackElement.textContent = `Hết giờ! Đáp án là ${letters[correctIndex]}. ${shuffledQuestions[questionIndex].answers[correctIndex]}.`;
+      feedbackElement.classList.add("error");
+      autoNextTimeout = setTimeout(goNext, TIMEOUT_PAUSE_MS);
+    }
+
     function shuffle(items) {
       const shuffled = [...items];
       for (let index = shuffled.length - 1; index > 0; index -= 1) {
@@ -550,11 +646,13 @@
         button.addEventListener("click", () => selectAnswer(answerIndex));
         answersElement.append(button);
       });
+      startTimer();
     }
 
     function selectAnswer(selectedIndex) {
       if (answered) return;
       answered = true;
+      stopTimers();
       const correctIndex = shuffledQuestions[questionIndex].correct;
       const buttons = answersElement.querySelectorAll(".answer");
       buttons.forEach((button, index) => {
@@ -578,6 +676,7 @@
     }
 
     function showResult() {
+      stopTimers();
       document.getElementById("score").textContent = score;
       document.getElementById("result-detail").textContent = `Bạn trả lời đúng ${score} trên ${shuffledQuestions.length} câu hỏi.`;
       let title = "Tuyệt vời!";
@@ -612,14 +711,7 @@
 
     document.getElementById("start-button").addEventListener("click", startGame);
     document.getElementById("replay-button").addEventListener("click", startGame);
-    nextButton.addEventListener("click", () => {
-      if (questionIndex === shuffledQuestions.length - 1) {
-        showResult();
-      } else {
-        questionIndex += 1;
-        renderQuestion();
-      }
-    });
+    nextButton.addEventListener("click", goNext);
   </script>
 </body>
 </html>
